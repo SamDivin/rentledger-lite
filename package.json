@@ -1,0 +1,8 @@
+{
+  "name": "rentledger-lite",
+  "version": "1.0.0",
+  "description": "Polyglot Java 11 OpenJDK + PostgreSQL PL/pgSQL + TypeScript Property & Tenancy FIFO Arrears Ledger",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:java": "make -C java_src all",
