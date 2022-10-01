@@ -6,3 +6,12 @@
   "type": "module",
   "scripts": {
     "build:java": "make -C java_src all",
+    "build": "make -C java_src all && node scripts/build.mjs",
+    "start": "tsx src/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test:java": "make -C java_src test",
+    "test": "make -C java_src test && vitest run"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.2.15",
+    "express": "^4.21.2",
