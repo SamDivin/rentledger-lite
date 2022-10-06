@@ -18,3 +18,23 @@ CREATE TABLE IF NOT EXISTS leases (
   deposit_required_rwf BIGINT NOT NULL CHECK (deposit_required_rwf >= 0),
   start_date TEXT NOT NULL,
   UNIQUE(property_id, unit_code)
+);
+
+CREATE TABLE IF NOT EXISTS rent_obligations (
+  obligation_id TEXT PRIMARY KEY,
+  lease_id TEXT NOT NULL REFERENCES leases(lease_id),
+  period_month TEXT NOT NULL CHECK (period_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  due_date TEXT NOT NULL,
+  amount_due_rwf BIGINT NOT NULL CHECK (amount_due_rwf > 0),
+  description TEXT NOT NULL,
+  UNIQUE(lease_id, period_month)
+);
+
+CREATE TABLE IF NOT EXISTS rent_receipts (
+  receipt_id TEXT PRIMARY KEY,
+  seq_no BIGSERIAL UNIQUE NOT NULL,
+  lease_id TEXT NOT NULL REFERENCES leases(lease_id),
+  receipt_ref TEXT UNIQUE NOT NULL,
+  entry_kind TEXT NOT NULL CHECK (entry_kind IN ('PAYMENT', 'REVERSAL')),
+  payment_channel TEXT NOT NULL CHECK (payment_channel IN ('MTN_MOMO', 'AIRTEL_MONEY', 'BANK_TRANSFER', 'CASH_SIGNED')),
+  amount_rwf BIGINT NOT NULL CHECK (amount_rwf > 0),
