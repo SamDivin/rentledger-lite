@@ -38,3 +38,23 @@ CREATE TABLE IF NOT EXISTS rent_receipts (
   entry_kind TEXT NOT NULL CHECK (entry_kind IN ('PAYMENT', 'REVERSAL')),
   payment_channel TEXT NOT NULL CHECK (payment_channel IN ('MTN_MOMO', 'AIRTEL_MONEY', 'BANK_TRANSFER', 'CASH_SIGNED')),
   amount_rwf BIGINT NOT NULL CHECK (amount_rwf > 0),
+  paid_at TEXT NOT NULL,
+  memo TEXT NOT NULL,
+  reverses_receipt_id TEXT UNIQUE REFERENCES rent_receipts(receipt_id)
+);
+
+CREATE TABLE IF NOT EXISTS security_deposit_ledger (
+  deposit_event_id TEXT PRIMARY KEY,
+  seq_no BIGSERIAL UNIQUE NOT NULL,
+  lease_id TEXT NOT NULL REFERENCES leases(lease_id),
+  event_kind TEXT NOT NULL CHECK (event_kind IN ('ESCROW_RECEIPT', 'REFUND_RELEASE', 'REVERSAL')),
+  amount_rwf BIGINT NOT NULL CHECK (amount_rwf > 0),
+  recorded_at TEXT NOT NULL,
+  note TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS idempotency_ledger (
+  idempotency_key TEXT PRIMARY KEY,
+  request_hash TEXT NOT NULL,
+  status_code INTEGER NOT NULL,
+  response_json TEXT NOT NULL,
