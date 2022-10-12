@@ -182,3 +182,187 @@ public final class RentStatementEngine {
         public final long debitObligationRwf;
         public final long creditPaymentRwf;
         public final long runningBalanceRwf;
+
+        public RunningLedgerLine(
+                String lineType,
+                String dateIso,
+                String reference,
+                String description,
+                long debitObligationRwf,
+                long creditPaymentRwf,
+                long runningBalanceRwf) {
+            this.lineType = lineType;
+            this.dateIso = dateIso;
+            this.reference = reference;
+            this.description = description;
+            this.debitObligationRwf = debitObligationRwf;
+            this.creditPaymentRwf = creditPaymentRwf;
+            this.runningBalanceRwf = runningBalanceRwf;
+        }
+    }
+
+    public static final class StatementResult {
+        public final LeaseMeta lease;
+        public final long totalBilledRwf;
+        public final long totalEffectivePaidRwf;
+        public final long totalArrearsRwf;
+        public final long unappliedCreditRwf;
+        public final long netBalanceRwf; // positive = tenant owes arrears, negative = tenant credit
+        public final long depositHeldRwf;
+        public final long depositShortfallRwf;
+        public final String statementDigestHex;
+        public final List<ObligationStatus> obligationStatuses;
+        public final List<AllocationSlice> waterfallSlices;
+        public final List<RunningLedgerLine> chronologicalLines;
+
+        public StatementResult(
+                LeaseMeta lease,
+                long totalBilledRwf,
+                long totalEffectivePaidRwf,
+                long totalArrearsRwf,
+                long unappliedCreditRwf,
+                long netBalanceRwf,
+                long depositHeldRwf,
+                long depositShortfallRwf,
+                String statementDigestHex,
+                List<ObligationStatus> obligationStatuses,
+                List<AllocationSlice> waterfallSlices,
+                List<RunningLedgerLine> chronologicalLines) {
+            this.lease = lease;
+            this.totalBilledRwf = totalBilledRwf;
+            this.totalEffectivePaidRwf = totalEffectivePaidRwf;
+            this.totalArrearsRwf = totalArrearsRwf;
+            this.unappliedCreditRwf = unappliedCreditRwf;
+            this.netBalanceRwf = netBalanceRwf;
+            this.depositHeldRwf = depositHeldRwf;
+            this.depositShortfallRwf = depositShortfallRwf;
+            this.statementDigestHex = statementDigestHex;
+            this.obligationStatuses = obligationStatuses;
+            this.waterfallSlices = waterfallSlices;
+            this.chronologicalLines = chronologicalLines;
+        }
+    }
+
+    public static StatementResult reconcile(
+            LeaseMeta lease,
+            List<Obligation> rawObligations,
+            List<Receipt> rawReceipts,
+            List<DepositEvent> depositEvents) {
+
+        List<Obligation> obligations = new ArrayList<>(rawObligations);
+        obligations.sort(
+                Comparator.comparing((Obligation o) -> o.dueDate)
+                        .thenComparing(o -> o.periodMonth)
+                        .thenComparing(o -> o.obligationId));
+
+        List<Receipt> receipts = new ArrayList<>(rawReceipts);
+        receipts.sort(Comparator.comparingLong((Receipt r) -> r.seqNo));
+
+        Set<String> reversedPaymentIds = new HashSet<>();
+        for (Receipt r : receipts) {
+            if ("REVERSAL".equals(r.entryKind) && !r.reversesReceiptId.isEmpty()) {
+                reversedPaymentIds.add(r.reversesReceiptId);
+            }
+        }
+
+        int n = obligations.size();
+        long[] paidPerObligation = new long[n];
+        List<List<AllocationSlice>> perObligationSlices = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            perObligationSlices.add(new ArrayList<>());
+        }
+
+        List<AllocationSlice> allSlices = new ArrayList<>();
+        long unappliedCredit = 0L;
+        long totalEffectivePaid = 0L;
+
+        // Deterministic Oldest-First FIFO Waterfall Allocation
+        for (Receipt r : receipts) {
+            if (!"PAYMENT".equals(r.entryKind)) {
+                continue;
+            }
+            if (reversedPaymentIds.contains(r.receiptId)) {
+                continue;
+            }
+            totalEffectivePaid = Math.addExact(totalEffectivePaid, r.amountRwf);
+            long remaining = r.amountRwf;
+
+            for (int i = 0; i < n && remaining > 0L; i++) {
+                Obligation ob = obligations.get(i);
+                long unpaid = ob.amountDueRwf - paidPerObligation[i];
+                if (unpaid <= 0L) {
+                    continue;
+                }
+                long alloc = Math.min(remaining, unpaid);
+                paidPerObligation[i] = Math.addExact(paidPerObligation[i], alloc);
+                remaining -= alloc;
+
+                AllocationSlice slice =
+                        new AllocationSlice(
+                                r.receiptId, r.receiptRef, ob.obligationId, ob.periodMonth, alloc);
+                perObligationSlices.get(i).add(slice);
+                allSlices.add(slice);
+            }
+
+            if (remaining > 0L) {
+                unappliedCredit = Math.addExact(unappliedCredit, remaining);
+            }
+        }
+
+        long totalBilled = 0L;
+        long totalArrears = 0L;
+        List<ObligationStatus> statuses = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Obligation ob = obligations.get(i);
+            totalBilled = Math.addExact(totalBilled, ob.amountDueRwf);
+            long paid = paidPerObligation[i];
+            long arrears = ob.amountDueRwf - paid;
+            totalArrears = Math.addExact(totalArrears, arrears);
+            String st = paid == 0L ? "UNPAID" : (arrears == 0L ? "PAID" : "PARTIAL");
+            statuses.add(new ObligationStatus(ob, paid, arrears, st, perObligationSlices.get(i)));
+        }
+
+        // Chronological Running Statement (identical for Tenant and Landlord)
+        List<RunningLedgerLine> rawEvents = new ArrayList<>();
+        for (Obligation ob : obligations) {
+            rawEvents.add(
+                    new RunningLedgerLine(
+                            "OBLIGATION",
+                            ob.dueDate,
+                            ob.periodMonth,
+                            ob.description,
+                            ob.amountDueRwf,
+                            0L,
+                            0L));
+        }
+        for (Receipt r : receipts) {
+            if ("PAYMENT".equals(r.entryKind)) {
+                rawEvents.add(
+                        new RunningLedgerLine(
+                                "PAYMENT",
+                                r.paidAt.length() >= 10 ? r.paidAt.substring(0, 10) : r.paidAt,
+                                r.receiptRef,
+                                r.channel + " · " + r.memo,
+                                0L,
+                                r.amountRwf,
+                                0L));
+            } else {
+                rawEvents.add(
+                        new RunningLedgerLine(
+                                "REVERSAL",
+                                r.paidAt.length() >= 10 ? r.paidAt.substring(0, 10) : r.paidAt,
+                                r.receiptRef,
+                                "REVERSAL (" + r.reversesReceiptId + ") · " + r.memo,
+                                r.amountRwf,
+                                0L,
+                                0L));
+            }
+        }
+        rawEvents.sort(
+                Comparator.comparing((RunningLedgerLine l) -> l.dateIso)
+                        .thenComparingInt(
+                                l ->
+                                        "OBLIGATION".equals(l.lineType)
+                                                ? 0
+                                                : ("PAYMENT".equals(l.lineType) ? 1 : 2)));
+
