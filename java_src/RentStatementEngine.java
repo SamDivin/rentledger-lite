@@ -366,3 +366,187 @@ public final class RentStatementEngine {
                                                 ? 0
                                                 : ("PAYMENT".equals(l.lineType) ? 1 : 2)));
 
+        List<RunningLedgerLine> chronological = new ArrayList<>(rawEvents.size());
+        long running = 0L;
+        for (RunningLedgerLine ev : rawEvents) {
+            running = Math.addExact(running, ev.debitObligationRwf - ev.creditPaymentRwf);
+            chronological.add(
+                    new RunningLedgerLine(
+                            ev.lineType,
+                            ev.dateIso,
+                            ev.reference,
+                            ev.description,
+                            ev.debitObligationRwf,
+                            ev.creditPaymentRwf,
+                            running));
+        }
+
+        long depositHeld = 0L;
+        for (DepositEvent d : depositEvents) {
+            if ("ESCROW_RECEIPT".equals(d.eventKind)) {
+                depositHeld = Math.addExact(depositHeld, d.amountRwf);
+            } else {
+                depositHeld -= d.amountRwf;
+            }
+        }
+        long depositShortfall = Math.max(0L, lease.depositRequiredRwf - depositHeld);
+        long netBalance = totalBilled - totalEffectivePaid;
+
+        // Canonical SHA-256 Digest proving Landlord & Tenant view identical state
+        StringBuilder canonical = new StringBuilder();
+        canonical
+                .append(lease.leaseId)
+                .append('|')
+                .append(totalBilled)
+                .append('|')
+                .append(totalEffectivePaid)
+                .append('|')
+                .append(totalArrears)
+                .append('|')
+                .append(unappliedCredit)
+                .append('|')
+                .append(depositHeld);
+        for (ObligationStatus os : statuses) {
+            canonical
+                    .append("|OB:")
+                    .append(os.obligation.periodMonth)
+                    .append(':')
+                    .append(os.paidRwf)
+                    .append(':')
+                    .append(os.arrearsRwf);
+        }
+        for (AllocationSlice sl : allSlices) {
+            canonical
+                    .append("|SL:")
+                    .append(sl.receiptRef)
+                    .append("->")
+                    .append(sl.periodMonth)
+                    .append(':')
+                    .append(sl.allocatedRwf);
+        }
+
+        String digestHex = sha256Hex(canonical.toString());
+        return new StatementResult(
+                lease,
+                totalBilled,
+                totalEffectivePaid,
+                totalArrears,
+                unappliedCredit,
+                netBalance,
+                depositHeld,
+                depositShortfall,
+                digestHex,
+                statuses,
+                allSlices,
+                chronological);
+    }
+
+    public static String sha256Hex(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] bytes = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                sb.append(String.format("%02x", b & 0xff));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static String escJson(String s) {
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
+                default:
+                    sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    public static String toJson(StatementResult res) {
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append('{');
+        sb.append("\"engine\":\"OpenJDK-11-FIFO-Waterfall\",");
+        sb.append("\"leaseId\":\"").append(escJson(res.lease.leaseId)).append("\",");
+        sb.append("\"totalBilledRwf\":").append(res.totalBilledRwf).append(',');
+        sb.append("\"totalEffectivePaidRwf\":").append(res.totalEffectivePaidRwf).append(',');
+        sb.append("\"totalArrearsRwf\":").append(res.totalArrearsRwf).append(',');
+        sb.append("\"unappliedCreditRwf\":").append(res.unappliedCreditRwf).append(',');
+        sb.append("\"netBalanceRwf\":").append(res.netBalanceRwf).append(',');
+        sb.append("\"depositHeldRwf\":").append(res.depositHeldRwf).append(',');
+        sb.append("\"depositShortfallRwf\":").append(res.depositShortfallRwf).append(',');
+        sb.append("\"statementDigestHex\":\"").append(res.statementDigestHex).append("\",");
+
+        sb.append("\"obligations\":[");
+        for (int i = 0; i < res.obligationStatuses.size(); i++) {
+            if (i > 0) sb.append(',');
+            ObligationStatus os = res.obligationStatuses.get(i);
+            sb.append('{');
+            sb.append("\"obligationId\":\"")
+                    .append(escJson(os.obligation.obligationId))
+                    .append("\",");
+            sb.append("\"periodMonth\":\"")
+                    .append(escJson(os.obligation.periodMonth))
+                    .append("\",");
+            sb.append("\"dueDate\":\"").append(escJson(os.obligation.dueDate)).append("\",");
+            sb.append("\"description\":\"")
+                    .append(escJson(os.obligation.description))
+                    .append("\",");
+            sb.append("\"amountDueRwf\":").append(os.obligation.amountDueRwf).append(',');
+            sb.append("\"paidRwf\":").append(os.paidRwf).append(',');
+            sb.append("\"arrearsRwf\":").append(os.arrearsRwf).append(',');
+            sb.append("\"status\":\"").append(os.status).append("\",");
+            sb.append("\"allocations\":[");
+            for (int j = 0; j < os.allocations.size(); j++) {
+                if (j > 0) sb.append(',');
+                AllocationSlice sl = os.allocations.get(j);
+                sb.append('{');
+                sb.append("\"receiptId\":\"").append(escJson(sl.receiptId)).append("\",");
+                sb.append("\"receiptRef\":\"").append(escJson(sl.receiptRef)).append("\",");
+                sb.append("\"allocatedRwf\":").append(sl.allocatedRwf);
+                sb.append('}');
+            }
+            sb.append("]}");
+        }
+        sb.append("],");
+
+        sb.append("\"chronologicalLines\":[");
+        for (int i = 0; i < res.chronologicalLines.size(); i++) {
+            if (i > 0) sb.append(',');
+            RunningLedgerLine ln = res.chronologicalLines.get(i);
+            sb.append('{');
+            sb.append("\"lineType\":\"").append(ln.lineType).append("\",");
+            sb.append("\"dateIso\":\"").append(escJson(ln.dateIso)).append("\",");
+            sb.append("\"reference\":\"").append(escJson(ln.reference)).append("\",");
+            sb.append("\"description\":\"").append(escJson(ln.description)).append("\",");
+            sb.append("\"debitObligationRwf\":").append(ln.debitObligationRwf).append(',');
+            sb.append("\"creditPaymentRwf\":").append(ln.creditPaymentRwf).append(',');
+            sb.append("\"runningBalanceRwf\":").append(ln.runningBalanceRwf);
+            sb.append('}');
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String pdfSafe(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
