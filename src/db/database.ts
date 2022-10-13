@@ -34,3 +34,16 @@ export async function createRentDatabase(): Promise<PGlite> {
     INSERT INTO rent_receipts (receipt_id, lease_id, receipt_ref, entry_kind, payment_channel, amount_rwf, paid_at, memo, reverses_receipt_id) VALUES
       ('rcp-b204-1', 'lease-kicukiro-b204', 'RCT-2022-1001', 'PAYMENT', 'MTN_MOMO', 180000, '2022-07-04', 'Full July rent via MoMo', NULL),
       ('rcp-b204-2', 'lease-kicukiro-b204', 'RCT-2022-1002', 'PAYMENT', 'MTN_MOMO', 240000, '2022-08-09', 'Aug rent + 60k partial toward Sep', NULL),
+      ('rcp-b204-3', 'lease-kicukiro-b204', 'RCT-2022-1003', 'PAYMENT', 'AIRTEL_MONEY', 150000, '2022-09-18', 'Clears Sep balance (120k) + 30k toward Oct', NULL),
+      ('rcp-s12-1', 'lease-kimironko-s12', 'RCT-2022-2001', 'PAYMENT', 'BANK_TRANSFER', 350000, '2022-08-05', 'Aug stall rent + 100k Sep advance', NULL),
+      ('rcp-s12-2', 'lease-kimironko-s12', 'RCT-2022-2002', 'PAYMENT', 'MTN_MOMO', 150000, '2022-09-10', 'Completes Sep retail rent', NULL)
+    ON CONFLICT DO NOTHING;
+
+    INSERT INTO security_deposit_ledger (deposit_event_id, lease_id, event_kind, amount_rwf, recorded_at, note) VALUES
+      ('dep-b204-1', 'lease-kicukiro-b204', 'ESCROW_RECEIPT', 180000, '2022-07-01', '1-month residential security deposit'),
+      ('dep-s12-1', 'lease-kimironko-s12', 'ESCROW_RECEIPT', 500000, '2022-08-01', '2-month commercial stall escrow')
+    ON CONFLICT DO NOTHING;
+  `);
+
+  return db;
+}
