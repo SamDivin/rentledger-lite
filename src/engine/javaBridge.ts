@@ -31,3 +31,36 @@ function ensureCompiled(): void {
   }
 }
 
+function cleanTab(text: string): string {
+  return text.replace(/[\t\r\n]/g, ' ').trim();
+}
+
+function serializeInput(
+  lease: LeaseSummary,
+  obligations: RawObligationRow[],
+  receipts: ReceiptRecord[],
+  deposits: RawDepositRow[]
+): string {
+  const lines: string[] = [];
+  lines.push(
+    [
+      'LEASE',
+      cleanTab(lease.leaseId),
+      cleanTab(lease.propertyName),
+      cleanTab(lease.unitCode),
+      cleanTab(lease.tenantName),
+      cleanTab(lease.landlordName),
+      String(lease.monthlyRentRwf),
+      String(lease.depositRequiredRwf),
+    ].join('\t')
+  );
+
+  for (const ob of obligations) {
+    lines.push(
+      [
+        'OBLIGATION',
+        cleanTab(ob.obligationId),
+        cleanTab(ob.periodMonth),
+        cleanTab(ob.dueDate),
+        String(ob.amountDueRwf),
+        cleanTab(ob.description),
