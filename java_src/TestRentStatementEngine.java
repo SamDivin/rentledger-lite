@@ -26,3 +26,32 @@ public final class TestRentStatementEngine {
 
         // Partial payments: 200,000 + 120,000 (later reversed) + 80,000 => effective 280,000 RWF
         List<RentStatementEngine.Receipt> receipts =
+                Arrays.asList(
+                        new RentStatementEngine.Receipt(
+                                "rcp-1",
+                                1L,
+                                "RCT-2022-0001",
+                                "PAYMENT",
+                                "MTN_MOMO",
+                                200_000L,
+                                "2022-07-10",
+                                "",
+                                "First partial payment"),
+                        new RentStatementEngine.Receipt(
+                                "rcp-2",
+                                2L,
+                                "RCT-2022-0002",
+                                "PAYMENT",
+                                "BANK_TRANSFER",
+                                120_000L,
+                                "2022-08-12",
+                                "",
+                                "Bounced transfer"),
+                        new RentStatementEngine.Receipt(
+                                "rcp-3",
+                                3L,
+                                "RCT-2022-0003",
+                                "REVERSAL",
+                                "BANK_TRANSFER",
+                                120_000L,
+                                "2022-08-14",
