@@ -84,3 +84,32 @@ public final class TestRentStatementEngine {
         assert res.totalEffectivePaidRwf == 280_000L : "Expected 280,000 effective paid";
         assert res.totalArrearsRwf == 170_000L : "Expected 170,000 arrears";
         assert res.depositHeldRwf == 150_000L : "Expected 150,000 deposit held";
+
+        // Oldest-first check: Jul (150k PAID), Aug (130k PARTIAL, 20k arrears), Sep (0k UNPAID, 150k arrears)
+        assert "2022-07".equals(res.obligationStatuses.get(0).obligation.periodMonth);
+        assert "PAID".equals(res.obligationStatuses.get(0).status);
+        assert res.obligationStatuses.get(0).paidRwf == 150_000L;
+
+        assert "2022-08".equals(res.obligationStatuses.get(1).obligation.periodMonth);
+        assert "PARTIAL".equals(res.obligationStatuses.get(1).status);
+        assert res.obligationStatuses.get(1).paidRwf == 130_000L;
+        assert res.obligationStatuses.get(1).arrearsRwf == 20_000L;
+
+        assert "2022-09".equals(res.obligationStatuses.get(2).obligation.periodMonth);
+        assert "UNPAID".equals(res.obligationStatuses.get(2).status);
+        assert res.obligationStatuses.get(2).arrearsRwf == 150_000L;
+
+        byte[] pdf = RentStatementEngine.toPdfBytes(res);
+        String pdfHeader = new String(pdf, 0, 8, StandardCharsets.US_ASCII);
+        String pdfTail = new String(pdf, pdf.length - 16, 16, StandardCharsets.US_ASCII);
+        assert pdfHeader.startsWith("%PDF-1.4") : "Invalid PDF header";
+        assert pdfTail.contains("%%EOF") : "Missing PDF EOF marker";
+
+        System.out.println(
+                "[Java 11 RentStatementEngine] PASS: FIFO arrears waterfall, reversal neutralization, SHA-256 ("
+                        + res.statementDigestHex.substring(0, 16)
+                        + "...), and PDF-1.4 ("
+                        + pdf.length
+                        + " bytes) verified.");
+    }
+}
