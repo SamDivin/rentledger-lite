@@ -4,3 +4,4 @@
 |---:|---|---|
 | 11 | 2022-10-05 21:20 | Merge feature branch: add Kinyarwanda (RW), English (EN), and French (FR) copy |
 | 18 | 2022-10-12 15:06 | Merge feature branch: document trust boundaries and payload caps |
+| 25 | 2022-10-13 10:29 | Merge feature branch: optimize hot-path memory layout and batch throughput |

@@ -366,3 +366,371 @@ public final class RentStatementEngine {
                                                 ? 0
                                                 : ("PAYMENT".equals(l.lineType) ? 1 : 2)));
 
+        List<RunningLedgerLine> chronological = new ArrayList<>(rawEvents.size());
+        long running = 0L;
+        for (RunningLedgerLine ev : rawEvents) {
+            running = Math.addExact(running, ev.debitObligationRwf - ev.creditPaymentRwf);
+            chronological.add(
+                    new RunningLedgerLine(
+                            ev.lineType,
+                            ev.dateIso,
+                            ev.reference,
+                            ev.description,
+                            ev.debitObligationRwf,
+                            ev.creditPaymentRwf,
+                            running));
+        }
+
+        long depositHeld = 0L;
+        for (DepositEvent d : depositEvents) {
+            if ("ESCROW_RECEIPT".equals(d.eventKind)) {
+                depositHeld = Math.addExact(depositHeld, d.amountRwf);
+            } else {
+                depositHeld -= d.amountRwf;
+            }
+        }
+        long depositShortfall = Math.max(0L, lease.depositRequiredRwf - depositHeld);
+        long netBalance = totalBilled - totalEffectivePaid;
+
+        // Canonical SHA-256 Digest proving Landlord & Tenant view identical state
+        StringBuilder canonical = new StringBuilder();
+        canonical
+                .append(lease.leaseId)
+                .append('|')
+                .append(totalBilled)
+                .append('|')
+                .append(totalEffectivePaid)
+                .append('|')
+                .append(totalArrears)
+                .append('|')
+                .append(unappliedCredit)
+                .append('|')
+                .append(depositHeld);
+        for (ObligationStatus os : statuses) {
+            canonical
+                    .append("|OB:")
+                    .append(os.obligation.periodMonth)
+                    .append(':')
+                    .append(os.paidRwf)
+                    .append(':')
+                    .append(os.arrearsRwf);
+        }
+        for (AllocationSlice sl : allSlices) {
+            canonical
+                    .append("|SL:")
+                    .append(sl.receiptRef)
+                    .append("->")
+                    .append(sl.periodMonth)
+                    .append(':')
+                    .append(sl.allocatedRwf);
+        }
+
+        String digestHex = sha256Hex(canonical.toString());
+        return new StatementResult(
+                lease,
+                totalBilled,
+                totalEffectivePaid,
+                totalArrears,
+                unappliedCredit,
+                netBalance,
+                depositHeld,
+                depositShortfall,
+                digestHex,
+                statuses,
+                allSlices,
+                chronological);
+    }
+
+    public static String sha256Hex(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] bytes = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                sb.append(String.format("%02x", b & 0xff));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static String escJson(String s) {
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
+                default:
+                    sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    public static String toJson(StatementResult res) {
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append('{');
+        sb.append("\"engine\":\"OpenJDK-11-FIFO-Waterfall\",");
+        sb.append("\"leaseId\":\"").append(escJson(res.lease.leaseId)).append("\",");
+        sb.append("\"totalBilledRwf\":").append(res.totalBilledRwf).append(',');
+        sb.append("\"totalEffectivePaidRwf\":").append(res.totalEffectivePaidRwf).append(',');
+        sb.append("\"totalArrearsRwf\":").append(res.totalArrearsRwf).append(',');
+        sb.append("\"unappliedCreditRwf\":").append(res.unappliedCreditRwf).append(',');
+        sb.append("\"netBalanceRwf\":").append(res.netBalanceRwf).append(',');
+        sb.append("\"depositHeldRwf\":").append(res.depositHeldRwf).append(',');
+        sb.append("\"depositShortfallRwf\":").append(res.depositShortfallRwf).append(',');
+        sb.append("\"statementDigestHex\":\"").append(res.statementDigestHex).append("\",");
+
+        sb.append("\"obligations\":[");
+        for (int i = 0; i < res.obligationStatuses.size(); i++) {
+            if (i > 0) sb.append(',');
+            ObligationStatus os = res.obligationStatuses.get(i);
+            sb.append('{');
+            sb.append("\"obligationId\":\"")
+                    .append(escJson(os.obligation.obligationId))
+                    .append("\",");
+            sb.append("\"periodMonth\":\"")
+                    .append(escJson(os.obligation.periodMonth))
+                    .append("\",");
+            sb.append("\"dueDate\":\"").append(escJson(os.obligation.dueDate)).append("\",");
+            sb.append("\"description\":\"")
+                    .append(escJson(os.obligation.description))
+                    .append("\",");
+            sb.append("\"amountDueRwf\":").append(os.obligation.amountDueRwf).append(',');
+            sb.append("\"paidRwf\":").append(os.paidRwf).append(',');
+            sb.append("\"arrearsRwf\":").append(os.arrearsRwf).append(',');
+            sb.append("\"status\":\"").append(os.status).append("\",");
+            sb.append("\"allocations\":[");
+            for (int j = 0; j < os.allocations.size(); j++) {
+                if (j > 0) sb.append(',');
+                AllocationSlice sl = os.allocations.get(j);
+                sb.append('{');
+                sb.append("\"receiptId\":\"").append(escJson(sl.receiptId)).append("\",");
+                sb.append("\"receiptRef\":\"").append(escJson(sl.receiptRef)).append("\",");
+                sb.append("\"allocatedRwf\":").append(sl.allocatedRwf);
+                sb.append('}');
+            }
+            sb.append("]}");
+        }
+        sb.append("],");
+
+        sb.append("\"chronologicalLines\":[");
+        for (int i = 0; i < res.chronologicalLines.size(); i++) {
+            if (i > 0) sb.append(',');
+            RunningLedgerLine ln = res.chronologicalLines.get(i);
+            sb.append('{');
+            sb.append("\"lineType\":\"").append(ln.lineType).append("\",");
+            sb.append("\"dateIso\":\"").append(escJson(ln.dateIso)).append("\",");
+            sb.append("\"reference\":\"").append(escJson(ln.reference)).append("\",");
+            sb.append("\"description\":\"").append(escJson(ln.description)).append("\",");
+            sb.append("\"debitObligationRwf\":").append(ln.debitObligationRwf).append(',');
+            sb.append("\"creditPaymentRwf\":").append(ln.creditPaymentRwf).append(',');
+            sb.append("\"runningBalanceRwf\":").append(ln.runningBalanceRwf);
+            sb.append('}');
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String pdfSafe(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '(' || c == ')' || c == '\\') {
+                sb.append('\\').append(c);
+            } else if (c >= 32 && c <= 126) {
+                sb.append(c);
+            } else {
+                sb.append('-');
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Generates a valid standalone PDF-1.4 document with exact xref byte offsets.
+     */
+    public static byte[] toPdfBytes(StatementResult res) throws IOException {
+        List<String> lines = new ArrayList<>();
+        lines.add("RENTLEDGER LITE - CERTIFIED TENANCY & ARREARS STATEMENT");
+        lines.add("==================================================================");
+        lines.add(
+                "Property: "
+                        + res.lease.propertyName
+                        + "   Unit: "
+                        + res.lease.unitCode
+                        + "   Lease: "
+                        + res.lease.leaseId);
+        lines.add(
+                "Landlord: "
+                        + res.lease.landlordName
+                        + "   Tenant: "
+                        + res.lease.tenantName);
+        lines.add("------------------------------------------------------------------");
+        lines.add(
+                String.format(
+                        "Total Billed: %,d RWF | Effective Paid: %,d RWF | Net Arrears: %,d RWF",
+                        res.totalBilledRwf, res.totalEffectivePaidRwf, res.totalArrearsRwf));
+        lines.add(
+                String.format(
+                        "Security Deposit Held: %,d / %,d RWF | Unapplied Credit: %,d RWF",
+                        res.depositHeldRwf, res.lease.depositRequiredRwf, res.unappliedCreditRwf));
+        lines.add("SHA-256 Digest: " + res.statementDigestHex);
+        lines.add("------------------------------------------------------------------");
+        lines.add("OLDEST-FIRST FIFO OBLIGATION WATERFALL:");
+        for (ObligationStatus os : res.obligationStatuses) {
+            lines.add(
+                    String.format(
+                            "  %s (Due %s)  Due: %,9d  Paid: %,9d  Arrears: %,9d  [%s]",
+                            os.obligation.periodMonth,
+                            os.obligation.dueDate,
+                            os.obligation.amountDueRwf,
+                            os.paidRwf,
+                            os.arrearsRwf,
+                            os.status));
+        }
+        lines.add("------------------------------------------------------------------");
+        lines.add("CHRONOLOGICAL LEDGER LINES:");
+        int maxLines = Math.min(res.chronologicalLines.size(), 18);
+        for (int i = 0; i < maxLines; i++) {
+            RunningLedgerLine ln = res.chronologicalLines.get(i);
+            lines.add(
+                    String.format(
+                            "  %s  %-10s  %-14s  +%,8d  -%,8d  Bal: %,9d",
+                            ln.dateIso,
+                            ln.lineType,
+                            ln.reference,
+                            ln.debitObligationRwf,
+                            ln.creditPaymentRwf,
+                            ln.runningBalanceRwf));
+        }
+
+        StringBuilder stream = new StringBuilder();
+        stream.append("BT\n/F1 9 Tf\n36 756 Td\n14 TL\n");
+        for (String line : lines) {
+            stream.append('(').append(pdfSafe(line)).append(") Tj T*\n");
+        }
+        stream.append("ET\n");
+        byte[] streamBytes = stream.toString().getBytes(StandardCharsets.US_ASCII);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        List<Integer> offsets = new ArrayList<>();
+        writeAscii(out, "%PDF-1.4\n");
+
+        offsets.add(out.size());
+        writeAscii(out, "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+        offsets.add(out.size());
+        writeAscii(out, "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+        offsets.add(out.size());
+        writeAscii(
+                out,
+                "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n");
+
+        offsets.add(out.size());
+        writeAscii(
+                out,
+                "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n");
+
+        offsets.add(out.size());
+        writeAscii(out, "5 0 obj\n<< /Length " + streamBytes.length + " >>\nstream\n");
+        out.write(streamBytes);
+        writeAscii(out, "endstream\nendobj\n");
+
+        int xrefOffset = out.size();
+        writeAscii(out, "xref\n0 6\n0000000000 65535 f \n");
+        for (int off : offsets) {
+            writeAscii(out, String.format("%010d 00000 n \n", off));
+        }
+        writeAscii(
+                out,
+                "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xrefOffset + "\n%%EOF\n");
+        return out.toByteArray();
+    }
+
+    private static void writeAscii(ByteArrayOutputStream out, String s) throws IOException {
+        out.write(s.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    public static void main(String[] args) throws Exception {
+        boolean pdfMode = args.length > 0 && "--pdf".equals(args[0]);
+        BufferedReader br =
+                new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+
+        LeaseMeta lease =
+                new LeaseMeta("unknown", "Property", "U1", "Tenant", "Landlord", 100000L, 100000L);
+        List<Obligation> obligations = new ArrayList<>();
+        List<Receipt> receipts = new ArrayList<>();
+        List<DepositEvent> deposits = new ArrayList<>();
+
+        String line;
+        while ((line = br.readLine()) != null) {
+            if (line.isBlank()) continue;
+            String[] parts = line.split("\t", -1);
+            String tag = parts[0];
+            if ("LEASE".equals(tag) && parts.length >= 8) {
+                lease =
+                        new LeaseMeta(
+                                parts[1],
+                                parts[2],
+                                parts[3],
+                                parts[4],
+                                parts[5],
+                                Long.parseLong(parts[6]),
+                                Long.parseLong(parts[7]));
+            } else if ("OBLIGATION".equals(tag) && parts.length >= 6) {
+                obligations.add(
+                        new Obligation(
+                                parts[1],
+                                parts[2],
+                                parts[3],
+                                Long.parseLong(parts[4]),
+                                parts[5]));
+            } else if ("RECEIPT".equals(tag) && parts.length >= 10) {
+                receipts.add(
+                        new Receipt(
+                                parts[1],
+                                Long.parseLong(parts[2]),
+                                parts[3],
+                                parts[4],
+                                parts[5],
+                                Long.parseLong(parts[6]),
+                                parts[7],
+                                parts[8],
+                                parts[9]));
+            } else if ("DEPOSIT".equals(tag) && parts.length >= 6) {
+                deposits.add(
+                        new DepositEvent(
+                                parts[1],
+                                parts[2],
+                                Long.parseLong(parts[3]),
+                                parts[4],
+                                parts[5]));
+            }
+        }
+
+        StatementResult result = reconcile(lease, obligations, receipts, deposits);
+        if (pdfMode) {
+            System.out.write(toPdfBytes(result));
+            System.out.flush();
+        } else {
+            System.out.println(toJson(result));
+        }
+    }
+}
