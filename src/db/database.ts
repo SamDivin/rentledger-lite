@@ -22,3 +22,15 @@ export async function createRentDatabase(): Promise<PGlite> {
     ON CONFLICT DO NOTHING;
 
     INSERT INTO rent_obligations (obligation_id, lease_id, period_month, due_date, amount_due_rwf, description) VALUES
+      ('ob-b204-2022-07', 'lease-kicukiro-b204', '2022-07', '2022-07-05', 180000, 'July 2022 Residential Rent'),
+      ('ob-b204-2022-08', 'lease-kicukiro-b204', '2022-08', '2022-08-05', 180000, 'August 2022 Residential Rent'),
+      ('ob-b204-2022-09', 'lease-kicukiro-b204', '2022-09', '2022-09-05', 180000, 'September 2022 Residential Rent'),
+      ('ob-b204-2022-10', 'lease-kicukiro-b204', '2022-10', '2022-10-05', 180000, 'October 2022 Residential Rent'),
+      ('ob-s12-2022-08', 'lease-kimironko-s12', '2022-08', '2022-08-05', 250000, 'August 2022 Retail Stall Lease'),
+      ('ob-s12-2022-09', 'lease-kimironko-s12', '2022-09', '2022-09-05', 250000, 'September 2022 Retail Stall Lease'),
+      ('ob-s12-2022-10', 'lease-kimironko-s12', '2022-10', '2022-10-05', 250000, 'October 2022 Retail Stall Lease')
+    ON CONFLICT DO NOTHING;
+
+    INSERT INTO rent_receipts (receipt_id, lease_id, receipt_ref, entry_kind, payment_channel, amount_rwf, paid_at, memo, reverses_receipt_id) VALUES
+      ('rcp-b204-1', 'lease-kicukiro-b204', 'RCT-2022-1001', 'PAYMENT', 'MTN_MOMO', 180000, '2022-07-04', 'Full July rent via MoMo', NULL),
+      ('rcp-b204-2', 'lease-kicukiro-b204', 'RCT-2022-1002', 'PAYMENT', 'MTN_MOMO', 240000, '2022-08-09', 'Aug rent + 60k partial toward Sep', NULL),
