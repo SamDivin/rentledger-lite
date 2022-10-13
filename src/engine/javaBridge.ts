@@ -64,3 +64,36 @@ function serializeInput(
         cleanTab(ob.dueDate),
         String(ob.amountDueRwf),
         cleanTab(ob.description),
+      ].join('\t')
+    );
+  }
+
+  for (const r of receipts) {
+    lines.push(
+      [
+        'RECEIPT',
+        cleanTab(r.receiptId),
+        String(r.seqNo),
+        cleanTab(r.receiptRef),
+        cleanTab(r.entryKind),
+        cleanTab(r.paymentChannel),
+        String(r.amountRwf),
+        cleanTab(r.paidAt),
+        cleanTab(r.reversesReceiptId ?? ''),
+        cleanTab(r.memo),
+      ].join('\t')
+    );
+  }
+
+  for (const d of deposits) {
+    lines.push(
+      [
+        'DEPOSIT',
+        cleanTab(d.depositEventId),
+        cleanTab(d.eventKind),
+        String(d.amountRwf),
+        cleanTab(d.recordedAt),
+        cleanTab(d.note),
+      ].join('\t')
+    );
+  }
