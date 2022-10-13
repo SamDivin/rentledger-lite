@@ -55,3 +55,32 @@ public final class TestRentStatementEngine {
                                 "BANK_TRANSFER",
                                 120_000L,
                                 "2022-08-14",
+                                "rcp-2",
+                                "Reversed dishonored transfer"),
+                        new RentStatementEngine.Receipt(
+                                "rcp-4",
+                                4L,
+                                "RCT-2022-0004",
+                                "PAYMENT",
+                                "AIRTEL_MONEY",
+                                80_000L,
+                                "2022-09-08",
+                                "",
+                                "Top-up payment"));
+
+        List<RentStatementEngine.DepositEvent> deposits =
+                Collections.singletonList(
+                        new RentStatementEngine.DepositEvent(
+                                "dep-1",
+                                "ESCROW_RECEIPT",
+                                150_000L,
+                                "2022-07-01",
+                                "Initial security deposit"));
+
+        RentStatementEngine.StatementResult res =
+                RentStatementEngine.reconcile(lease, obligations, receipts, deposits);
+
+        assert res.totalBilledRwf == 450_000L : "Expected 450,000 billed";
+        assert res.totalEffectivePaidRwf == 280_000L : "Expected 280,000 effective paid";
+        assert res.totalArrearsRwf == 170_000L : "Expected 170,000 arrears";
+        assert res.depositHeldRwf == 150_000L : "Expected 150,000 deposit held";
