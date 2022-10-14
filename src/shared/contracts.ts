@@ -50,3 +50,56 @@ export const CreateObligationSchema = z
     description: z.string().trim().min(3).max(120).regex(SAFE_TEXT),
   })
   .strict();
+
+export interface LeaseSummary {
+  leaseId: string;
+  propertyName: string;
+  district: string;
+  sector: string;
+  unitCode: string;
+  tenantName: string;
+  tenantPhone: string;
+  landlordName: string;
+  monthlyRentRwf: number;
+  depositRequiredRwf: number;
+}
+
+export interface ReceiptRecord {
+  receiptId: string;
+  seqNo: number;
+  receiptRef: string;
+  entryKind: 'PAYMENT' | 'REVERSAL';
+  paymentChannel: PaymentChannel;
+  amountRwf: number;
+  paidAt: string;
+  memo: string;
+  reversesReceiptId: string | null;
+}
+
+export interface JavaStatementPayload {
+  engine: string;
+  leaseId: string;
+  totalBilledRwf: number;
+  totalEffectivePaidRwf: number;
+  totalArrearsRwf: number;
+  unappliedCreditRwf: number;
+  netBalanceRwf: number;
+  depositHeldRwf: number;
+  depositShortfallRwf: number;
+  statementDigestHex: string;
+  obligations: Array<{
+    obligationId: string;
+    periodMonth: string;
+    dueDate: string;
+    description: string;
+    amountDueRwf: number;
+    paidRwf: number;
+    arrearsRwf: number;
+    status: 'PAID' | 'PARTIAL' | 'UNPAID';
+    allocations: Array<{
+      receiptId: string;
+      receiptRef: string;
+      allocatedRwf: number;
+    }>;
+  }>;
+  chronologicalLines: Array<{
