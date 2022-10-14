@@ -103,3 +103,55 @@ export interface JavaStatementPayload {
     }>;
   }>;
   chronologicalLines: Array<{
+    lineType: 'OBLIGATION' | 'PAYMENT' | 'REVERSAL';
+    dateIso: string;
+    reference: string;
+    description: string;
+    debitObligationRwf: number;
+    creditPaymentRwf: number;
+    runningBalanceRwf: number;
+  }>;
+}
+
+export interface FullLeaseStatement {
+  viewerRole: ViewerRole;
+  lease: LeaseSummary;
+  receipts: ReceiptRecord[];
+  statement: JavaStatementPayload;
+}
+
+export function formatRwf(amount: number): string {
+  return `${amount.toLocaleString('en-US')} RWF`;
+}
+
+export const RENT_I18N: Record<
+  Locale,
+  {
+    title: string;
+    subtitle: string;
+    viewerLabel: string;
+    tenantView: string;
+    landlordView: string;
+    digestVerified: string;
+    billedKpi: string;
+    paidKpi: string;
+    arrearsKpi: string;
+    depositKpi: string;
+    waterfallTitle: string;
+    recordPaymentTitle: string;
+    receiptLedgerTitle: string;
+    chronologicalTitle: string;
+    printBtn: string;
+    pdfBtn: string;
+    postReceiptBtn: string;
+    reverseBtn: string;
+  }
+> = {
+  en: {
+    title: 'RentLedger Lite',
+    subtitle: 'OpenJDK 11 FIFO Rent Arrears Waterfall & Append-Only Tenancy Statement Engine',
+    viewerLabel: 'Statement Perspective',
+    tenantView: 'Tenant View',
+    landlordView: 'Landlord View',
+    digestVerified: 'Identical Landlord/Tenant SHA-256 Statement',
+    billedKpi: 'Total Rent Billed',
