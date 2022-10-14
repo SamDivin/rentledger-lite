@@ -97,3 +97,36 @@ function serializeInput(
       ].join('\t')
     );
   }
+
+  return `${lines.join('\n')}\n`;
+}
+
+export function runJavaStatementJson(
+  lease: LeaseSummary,
+  obligations: RawObligationRow[],
+  receipts: ReceiptRecord[],
+  deposits: RawDepositRow[]
+): JavaStatementPayload {
+  ensureCompiled();
+  const stdinPayload = serializeInput(lease, obligations, receipts, deposits);
+  const out = execFileSync('java', ['-cp', JAVA_BIN_DIR, 'RentStatementEngine'], {
+    input: stdinPayload,
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  return JSON.parse(out) as JavaStatementPayload;
+}
+
+export function runJavaStatementPdf(
+  lease: LeaseSummary,
+  obligations: RawObligationRow[],
+  receipts: ReceiptRecord[],
+  deposits: RawDepositRow[]
+): Buffer {
+  ensureCompiled();
+  const stdinPayload = serializeInput(lease, obligations, receipts, deposits);
+  return execFileSync('java', ['-cp', JAVA_BIN_DIR, 'RentStatementEngine', '--pdf'], {
+    input: stdinPayload,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+}
