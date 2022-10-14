@@ -6,3 +6,4 @@
 | 18 | 2022-10-12 15:06 | Merge feature branch: document trust boundaries and payload caps |
 | 25 | 2022-10-13 10:29 | Merge feature branch: optimize hot-path memory layout and batch throughput |
 | 33 | 2022-10-13 20:24 | Merge feature branch: add deterministic boundary and invariant unit assertions |
+| 40 | 2022-10-14 10:39 | Merge feature branch: harden PL/pgSQL immutability trigger error codes |

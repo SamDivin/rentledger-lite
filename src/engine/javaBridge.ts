@@ -64,3 +64,69 @@ function serializeInput(
         cleanTab(ob.dueDate),
         String(ob.amountDueRwf),
         cleanTab(ob.description),
+      ].join('\t')
+    );
+  }
+
+  for (const r of receipts) {
+    lines.push(
+      [
+        'RECEIPT',
+        cleanTab(r.receiptId),
+        String(r.seqNo),
+        cleanTab(r.receiptRef),
+        cleanTab(r.entryKind),
+        cleanTab(r.paymentChannel),
+        String(r.amountRwf),
+        cleanTab(r.paidAt),
+        cleanTab(r.reversesReceiptId ?? ''),
+        cleanTab(r.memo),
+      ].join('\t')
+    );
+  }
+
+  for (const d of deposits) {
+    lines.push(
+      [
+        'DEPOSIT',
+        cleanTab(d.depositEventId),
+        cleanTab(d.eventKind),
+        String(d.amountRwf),
+        cleanTab(d.recordedAt),
+        cleanTab(d.note),
+      ].join('\t')
+    );
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+export function runJavaStatementJson(
+  lease: LeaseSummary,
+  obligations: RawObligationRow[],
+  receipts: ReceiptRecord[],
+  deposits: RawDepositRow[]
+): JavaStatementPayload {
+  ensureCompiled();
+  const stdinPayload = serializeInput(lease, obligations, receipts, deposits);
+  const out = execFileSync('java', ['-cp', JAVA_BIN_DIR, 'RentStatementEngine'], {
+    input: stdinPayload,
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  return JSON.parse(out) as JavaStatementPayload;
+}
+
+export function runJavaStatementPdf(
+  lease: LeaseSummary,
+  obligations: RawObligationRow[],
+  receipts: ReceiptRecord[],
+  deposits: RawDepositRow[]
+): Buffer {
+  ensureCompiled();
+  const stdinPayload = serializeInput(lease, obligations, receipts, deposits);
+  return execFileSync('java', ['-cp', JAVA_BIN_DIR, 'RentStatementEngine', '--pdf'], {
+    input: stdinPayload,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+}
