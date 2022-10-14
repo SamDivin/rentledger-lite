@@ -139,3 +139,145 @@ async function loadLeaseArtifacts(
       paidAt: r.paid_at,
       memo: r.memo,
       reversesReceiptId: r.reverses_receipt_id,
+    })),
+    deposits: depRes.rows.map((d) => ({
+      depositEventId: d.deposit_event_id,
+      eventKind: d.event_kind,
+      amountRwf: Number(d.amount_rwf),
+      recordedAt: d.recorded_at,
+      note: d.note,
+    })),
+  };
+}
+
+export function createRentLedgerApp(db: PGlite): Express {
+  const app = express();
+  app.disable('x-powered-by');
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
+
+  app.use(
+    express.text({
+      type: 'application/json',
+      limit: '16kb',
+    })
+  );
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (typeof req.body === 'string' && req.body.length > 0) {
+      try {
+        const parsed = JSON.parse(req.body) as unknown;
+        if (hasDangerousKeys(parsed)) {
+          res.status(400).json({
+            error: 'PROTOTYPE_POLLUTION_BLOCKED',
+            message: 'Dangerous prototype keys are prohibited.',
+            correlationId: crypto.randomUUID(),
+          });
+          return;
+        }
+        req.body = parsed;
+      } catch {
+        res.status(400).json({
+          error: 'MALFORMED_JSON',
+          message: 'Request body must be valid JSON.',
+          correlationId: crypto.randomUUID(),
+        });
+        return;
+      }
+    }
+    next();
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      service: 'rentledger-lite',
+      engine: 'OpenJDK-11-FIFO-Waterfall + PostgreSQL-PLpgSQL',
+    });
+  });
+
+  app.get('/api/leases', async (_req: Request, res: Response) => {
+    const result = await db.query<{
+      lease_id: string;
+      property_name: string;
+      district: string;
+      sector: string;
+      unit_code: string;
+      tenant_name: string;
+      tenant_phone: string;
+      landlord_name: string;
+      monthly_rent_rwf: string | number;
+      deposit_required_rwf: string | number;
+    }>(
+      `SELECT l.lease_id, p.property_name, p.district, p.sector, l.unit_code,
+              l.tenant_name, l.tenant_phone, p.landlord_name,
+              l.monthly_rent_rwf, l.deposit_required_rwf
+         FROM leases l
+         JOIN properties p ON p.property_id = l.property_id
+        ORDER BY l.lease_id ASC`
+    );
+
+    const leases: LeaseSummary[] = result.rows.map((r) => ({
+      leaseId: r.lease_id,
+      propertyName: r.property_name,
+      district: r.district,
+      sector: r.sector,
+      unitCode: r.unit_code,
+      tenantName: r.tenant_name,
+      tenantPhone: r.tenant_phone,
+      landlordName: r.landlord_name,
+      monthlyRentRwf: Number(r.monthly_rent_rwf),
+      depositRequiredRwf: Number(r.deposit_required_rwf),
+    }));
+
+    res.json({ leases });
+  });
+
+  app.get('/api/leases/:leaseId/statement', async (req: Request, res: Response) => {
+    const leaseId = String(req.params.leaseId ?? '');
+    const rawViewer = String(req.query.viewer ?? 'TENANT').toUpperCase();
+    const viewerRole: ViewerRole = (VIEWER_ROLES as readonly string[]).includes(rawViewer)
+      ? (rawViewer as ViewerRole)
+      : 'TENANT';
+
+    const artifacts = await loadLeaseArtifacts(db, leaseId);
+    if (!artifacts) {
+      res.status(404).json({ error: 'LEASE_NOT_FOUND', message: 'Lease not found.' });
+      return;
+    }
+
+    const statement = runJavaStatementJson(
+      artifacts.lease,
+      artifacts.obligations,
+      artifacts.receipts,
+      artifacts.deposits
+    );
+
+    const payload: FullLeaseStatement = {
+      viewerRole,
+      lease: artifacts.lease,
+      receipts: artifacts.receipts,
+      statement,
+    };
+    res.json(payload);
+  });
+
+  app.get('/api/leases/:leaseId/statement.pdf', async (req: Request, res: Response) => {
+    const leaseId = String(req.params.leaseId ?? '');
+    const artifacts = await loadLeaseArtifacts(db, leaseId);
+    if (!artifacts) {
+      res.status(404).json({ error: 'LEASE_NOT_FOUND', message: 'Lease not found.' });
+      return;
+    }
+    const pdfBytes = runJavaStatementPdf(
+      artifacts.lease,
+      artifacts.obligations,
+      artifacts.receipts,
+      artifacts.deposits
