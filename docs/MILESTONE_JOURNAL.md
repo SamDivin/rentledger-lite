@@ -7,3 +7,4 @@
 | 25 | 2022-10-13 10:29 | Merge feature branch: optimize hot-path memory layout and batch throughput |
 | 33 | 2022-10-13 20:24 | Merge feature branch: add deterministic boundary and invariant unit assertions |
 | 40 | 2022-10-14 10:39 | Merge feature branch: harden PL/pgSQL immutability trigger error codes |
+| 46 | 2022-10-17 09:33 | Merge feature branch: strip unknown payload fields and cap JSON body at 16KB |
