@@ -281,3 +281,145 @@ export function createRentLedgerApp(db: PGlite): Express {
       artifacts.obligations,
       artifacts.receipts,
       artifacts.deposits
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="statement-${artifacts.lease.unitCode}.pdf"`
+    );
+    res.send(pdfBytes);
+  });
+
+  async function withIdempotency(
+    req: Request,
+    res: Response,
+    handler: () => Promise<{ status: number; body: Record<string, unknown> }>
+  ): Promise<void> {
+    const idemKey = req.header('Idempotency-Key')?.trim();
+    if (!idemKey || idemKey.length < 6 || idemKey.length > 128) {
+      res.status(400).json({
+        error: 'MISSING_IDEMPOTENCY_KEY',
+        message: 'Mutating ledger requests require a valid Idempotency-Key header.',
+        correlationId: crypto.randomUUID(),
+      });
+      return;
+    }
+
+    const scopedKey = `${req.method}:${req.path}:${idemKey}`;
+    const reqHash = sha256(JSON.stringify(req.body ?? {}));
+
+    const existing = await db.query<{
+      request_hash: string;
+      status_code: number;
+      response_json: string;
+    }>(`SELECT request_hash, status_code, response_json FROM idempotency_ledger WHERE idempotency_key = $1`, [
+      scopedKey,
+    ]);
+
+    if (existing.rows[0]) {
+      if (existing.rows[0].request_hash !== reqHash) {
+        res.status(422).json({
+          error: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+          message: 'Idempotency-Key was already used with a different request payload.',
+          correlationId: crypto.randomUUID(),
+        });
+        return;
+      }
+      const cached = JSON.parse(existing.rows[0].response_json) as Record<string, unknown>;
+      res.status(200).json({ ...cached, replayed: true });
+      return;
+    }
+
+    const outcome = await handler();
+    if (outcome.status >= 200 && outcome.status < 300) {
+      await db.query(
+        `INSERT INTO idempotency_ledger (idempotency_key, request_hash, status_code, response_json)
+         VALUES ($1, $2, $3, $4)`,
+        [scopedKey, reqHash, outcome.status, JSON.stringify(outcome.body)]
+      );
+    }
+    res.status(outcome.status).json(outcome.body);
+  }
+
+  app.post('/api/leases/:leaseId/receipts', async (req: Request, res: Response) => {
+    const leaseId = String(req.params.leaseId ?? '');
+    const parsed = CreateReceiptSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_FAILED',
+        message: 'Invalid rent receipt payload (integer RWF required).',
+        issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+        correlationId: crypto.randomUUID(),
+      });
+      return;
+    }
+
+    await withIdempotency(req, res, async () => {
+      const artifacts = await loadLeaseArtifacts(db, leaseId);
+      if (!artifacts) {
+        return { status: 404, body: { error: 'LEASE_NOT_FOUND', message: 'Lease not found.' } };
+      }
+
+      const receiptId = `rcp-${crypto.randomUUID().slice(0, 8)}`;
+      const receiptRef = `RCT-2022-${Math.floor(100000 + Math.random() * 899999)}`;
+
+      await db.query(
+        `INSERT INTO rent_receipts
+           (receipt_id, lease_id, receipt_ref, entry_kind, payment_channel, amount_rwf, paid_at, memo, reverses_receipt_id)
+         VALUES ($1, $2, $3, 'PAYMENT', $4, $5, $6, $7, NULL)`,
+        [
+          receiptId,
+          leaseId,
+          receiptRef,
+          parsed.data.paymentChannel,
+          parsed.data.amountRwf,
+          parsed.data.paidAt,
+          parsed.data.memo,
+        ]
+      );
+
+      const updated = (await loadLeaseArtifacts(db, leaseId))!;
+      const statement = runJavaStatementJson(
+        updated.lease,
+        updated.obligations,
+        updated.receipts,
+        updated.deposits
+      );
+
+      return {
+        status: 201,
+        body: {
+          receiptId,
+          receiptRef,
+          lease: updated.lease,
+          receipts: updated.receipts,
+          statement,
+        },
+      };
+    });
+  });
+
+  app.post(
+    '/api/leases/:leaseId/receipts/:receiptId/reverse',
+    async (req: Request, res: Response) => {
+      const leaseId = String(req.params.leaseId ?? '');
+      const targetReceiptId = String(req.params.receiptId ?? '');
+      const parsed = ReverseReceiptSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'VALIDATION_FAILED',
+          message: 'Provide a valid reversal reason.',
+          correlationId: crypto.randomUUID(),
+        });
+        return;
+      }
+
+      await withIdempotency(req, res, async () => {
+        const origRes = await db.query<{
+          receipt_id: string;
+          entry_kind: string;
+          payment_channel: string;
+          amount_rwf: string | number;
+        }>(
+          `SELECT receipt_id, entry_kind, payment_channel, amount_rwf
+             FROM rent_receipts
