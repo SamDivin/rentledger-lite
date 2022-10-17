@@ -423,3 +423,145 @@ export function createRentLedgerApp(db: PGlite): Express {
         }>(
           `SELECT receipt_id, entry_kind, payment_channel, amount_rwf
              FROM rent_receipts
+            WHERE lease_id = $1 AND receipt_id = $2`,
+          [leaseId, targetReceiptId]
+        );
+
+        const orig = origRes.rows[0];
+        if (!orig || orig.entry_kind !== 'PAYMENT') {
+          return {
+            status: 400,
+            body: {
+              error: 'INVALID_REVERSAL_TARGET',
+              message: 'Only original PAYMENT receipts can be reversed.',
+            },
+          };
+        }
+
+        const dupCheck = await db.query(
+          `SELECT 1 FROM rent_receipts WHERE reverses_receipt_id = $1`,
+          [targetReceiptId]
+        );
+        if (dupCheck.rows.length > 0) {
+          return {
+            status: 409,
+            body: {
+              error: 'ALREADY_REVERSED',
+              message: 'This receipt has already been reversed.',
+            },
+          };
+        }
+
+        const revId = `rev-${crypto.randomUUID().slice(0, 8)}`;
+        const revRef = `REV-2022-${Math.floor(100000 + Math.random() * 899999)}`;
+        const today = '2022-10-24';
+
+        await db.query(
+          `INSERT INTO rent_receipts
+             (receipt_id, lease_id, receipt_ref, entry_kind, payment_channel, amount_rwf, paid_at, memo, reverses_receipt_id)
+           VALUES ($1, $2, $3, 'REVERSAL', $4, $5, $6, $7, $8)`,
+          [
+            revId,
+            leaseId,
+            revRef,
+            orig.payment_channel,
+            Number(orig.amount_rwf),
+            today,
+            parsed.data.reason,
+            targetReceiptId,
+          ]
+        );
+
+        const updated = (await loadLeaseArtifacts(db, leaseId))!;
+        const statement = runJavaStatementJson(
+          updated.lease,
+          updated.obligations,
+          updated.receipts,
+          updated.deposits
+        );
+
+        return {
+          status: 201,
+          body: {
+            reversalReceiptId: revId,
+            lease: updated.lease,
+            receipts: updated.receipts,
+            statement,
+          },
+        };
+      });
+    }
+  );
+
+  app.post('/api/leases/:leaseId/obligations', async (req: Request, res: Response) => {
+    const leaseId = String(req.params.leaseId ?? '');
+    const parsed = CreateObligationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_FAILED',
+        message: 'Invalid monthly rent obligation payload.',
+        correlationId: crypto.randomUUID(),
+      });
+      return;
+    }
+
+    await withIdempotency(req, res, async () => {
+      const obligationId = `ob-${leaseId}-${parsed.data.periodMonth}`;
+      try {
+        await db.query(
+          `INSERT INTO rent_obligations (obligation_id, lease_id, period_month, due_date, amount_due_rwf, description)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            obligationId,
+            leaseId,
+            parsed.data.periodMonth,
+            parsed.data.dueDate,
+            parsed.data.amountDueRwf,
+            parsed.data.description,
+          ]
+        );
+      } catch {
+        return {
+          status: 409,
+          body: {
+            error: 'DUPLICATE_OBLIGATION_PERIOD',
+            message: 'Rent obligation for this period month already exists.',
+          },
+        };
+      }
+
+      const updated = (await loadLeaseArtifacts(db, leaseId))!;
+      const statement = runJavaStatementJson(
+        updated.lease,
+        updated.obligations,
+        updated.receipts,
+        updated.deposits
+      );
+
+      return {
+        status: 201,
+        body: { obligationId, lease: updated.lease, receipts: updated.receipts, statement },
+      };
+    });
+  });
+
+  app.use(express.static(PUBLIC_DIR));
+
+  app.use((err: { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({
+        error: 'PAYLOAD_TOO_LARGE',
+        message: 'Payload exceeds 16KB security ceiling.',
+        correlationId: crypto.randomUUID(),
+      });
+      return;
+    }
+    res.status(500).json({
+      error: 'INTERNAL_ERROR',
+      message: 'An unexpected error occurred.',
+      correlationId: crypto.randomUUID(),
+    });
+  });
+
+  return app;
+}
