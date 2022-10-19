@@ -219,3 +219,113 @@ export function App(): React.ReactElement {
         </section>
 
         {data && (
+          <>
+            <section className="rl-kpi-grid">
+              <article className="rl-kpi">
+                <div className="rl-kpi-label">{t.billedKpi}</div>
+                <div className="rl-kpi-val">{formatRwf(data.statement.totalBilledRwf)}</div>
+              </article>
+              <article className="rl-kpi">
+                <div className="rl-kpi-label">{t.paidKpi}</div>
+                <div className="rl-kpi-val ok">{formatRwf(data.statement.totalEffectivePaidRwf)}</div>
+              </article>
+              <article className="rl-kpi">
+                <div className="rl-kpi-label">{t.arrearsKpi}</div>
+                <div className={`rl-kpi-val ${data.statement.totalArrearsRwf > 0 ? 'arrears' : 'ok'}`}>
+                  {formatRwf(data.statement.totalArrearsRwf)}
+                </div>
+              </article>
+              <article className="rl-kpi">
+                <div className="rl-kpi-label">{t.depositKpi}</div>
+                <div className="rl-kpi-val ok">
+                  {formatRwf(data.statement.depositHeldRwf)} / {formatRwf(data.lease.depositRequiredRwf)}
+                </div>
+              </article>
+            </section>
+
+            <div className="rl-grid-12">
+              <section className="rl-card">
+                <h2>{t.waterfallTitle}</h2>
+                <div className="rl-ob-list">
+                  {data.statement.obligations.map((ob) => {
+                    const pct = Math.min(100, Math.round((ob.paidRwf / ob.amountDueRwf) * 100));
+                    return (
+                      <article key={ob.obligationId} className="rl-ob-card">
+                        <div className="rl-ob-head">
+                          <div>
+                            <strong className="mono">{ob.periodMonth}</strong> ·{' '}
+                            <span>{ob.description}</span>
+                            <small style={{ color: 'var(--muted)', marginLeft: '0.4rem' }}>
+                              (Due {ob.dueDate})
+                            </small>
+                          </div>
+                          <span className={`rl-status ${ob.status}`}>{ob.status}</span>
+                        </div>
+                        <div className="rl-progress">
+                          <div className="rl-progress-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div
+                          className="mono"
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: '0.78rem',
+                          }}
+                        >
+                          <span>Due: {formatRwf(ob.amountDueRwf)}</span>
+                          <span>Paid: {formatRwf(ob.paidRwf)}</span>
+                          <span style={{ fontWeight: 800 }}>Arrears: {formatRwf(ob.arrearsRwf)}</span>
+                        </div>
+                        {ob.allocations.length > 0 && (
+                          <div className="rl-slice-chips">
+                            {ob.allocations.map((sl) => (
+                              <span key={`${sl.receiptId}-${ob.obligationId}`} className="rl-slice-chip">
+                                {sl.receiptRef} → {formatRwf(sl.allocatedRwf)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <aside className="rl-card no-print">
+                <h2>{t.recordPaymentTitle}</h2>
+                {errMsg && (
+                  <p style={{ color: 'var(--crimson)', fontWeight: 700, fontSize: '0.82rem' }} role="alert">
+                    {errMsg}
+                  </p>
+                )}
+                <form className="rl-form" onSubmit={handlePostReceipt}>
+                  <div className="rl-field">
+                    <label htmlFor="rl-amt">Amount (Integer RWF)</label>
+                    <input
+                      id="rl-amt"
+                      type="text"
+                      inputMode="numeric"
+                      className="mono"
+                      value={amountText}
+                      onChange={(e) => setAmountText(e.target.value.replace(/[^\d]/g, ''))}
+                    />
+                  </div>
+                  <div className="rl-field">
+                    <label htmlFor="rl-chan">Channel</label>
+                    <select
+                      id="rl-chan"
+                      value={channel}
+                      onChange={(e) => setChannel(e.target.value as PaymentChannel)}
+                    >
+                      {PAYMENT_CHANNELS.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="rl-field">
+                    <label htmlFor="rl-date">Payment Date</label>
+                    <input
+                      id="rl-date"
+                      type="date"
