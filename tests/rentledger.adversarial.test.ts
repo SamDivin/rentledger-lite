@@ -33,3 +33,39 @@ describe('RentLedger Lite — Java 11 FIFO Arrears, PL/pgSQL Immutability & Adve
     expect(obs[2].status).toBe('PAID');
     expect(obs[3].periodMonth).toBe('2022-10');
     expect(obs[3].status).toBe('PARTIAL');
+    expect(obs[3].paidRwf).toBe(30_000);
+    expect(obs[3].arrearsRwf).toBe(150_000);
+
+    // Verify Java-generated PDF-1.4 binary statement
+    const pdfRes = await request(app)
+      .get('/api/leases/lease-kicukiro-b204/statement.pdf')
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers['content-type']).toContain('application/pdf');
+    const pdfAscii = (pdfRes.body as Buffer).toString('ascii');
+    expect(pdfAscii.startsWith('%PDF-1.4')).toBe(true);
+    expect(pdfAscii.includes('%%EOF')).toBe(true);
+  });
+
+  it('enforces Idempotency-Key replay (200) and payload mismatch rejection (422)', async () => {
+    const db = await createRentDatabase();
+    const app = createRentLedgerApp(db);
+
+    const payload = {
+      paymentChannel: 'MTN_MOMO',
+      amountRwf: 50_000,
+      paidAt: '2022-10-19',
+      memo: 'Mid-month partial rent',
+    };
+
+    const first = await request(app)
+      .post('/api/leases/lease-kicukiro-b204/receipts')
+      .set('Idempotency-Key', 'idem-oct-rent-001')
+      .send(payload);
+    expect(first.status).toBe(201);
+    expect(first.body.statement.totalArrearsRwf).toBe(100_000);
