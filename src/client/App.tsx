@@ -108,3 +108,114 @@ export function App(): React.ReactElement {
         body: JSON.stringify({ reason: 'Dishonored / disputed payment reversal' }),
       });
       if (res.ok) {
+        await loadStatement(selectedLeaseId, viewer);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const reversedIds = new Set(
+    (data?.receipts ?? [])
+      .filter((r) => r.reversesReceiptId !== null)
+      .map((r) => r.reversesReceiptId as string)
+  );
+
+  return (
+    <div>
+      <header className="rl-topbar no-print">
+        <div className="rl-topbar-inner">
+          <div className="rl-brand">
+            <div className="rl-badge-icon">JV</div>
+            <div>
+              <div className="rl-title">{t.title} · OCT 2022</div>
+              <div className="rl-sub">{t.subtitle}</div>
+            </div>
+          </div>
+
+          <div className="rl-controls">
+            <div className="rl-seg" role="group" aria-label={t.viewerLabel}>
+              <button
+                type="button"
+                className={viewer === 'TENANT' ? 'active' : ''}
+                onClick={() => setViewer('TENANT')}
+              >
+                {t.tenantView}
+              </button>
+              <button
+                type="button"
+                className={viewer === 'LANDLORD' ? 'active' : ''}
+                onClick={() => setViewer('LANDLORD')}
+              >
+                {t.landlordView}
+              </button>
+            </div>
+
+            <div className="rl-seg" role="group" aria-label="Language">
+              {LOCALES.map((loc) => (
+                <button
+                  key={loc}
+                  type="button"
+                  className={locale === loc ? 'active' : ''}
+                  onClick={() => setLocale(loc)}
+                >
+                  {loc.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="rl-container">
+        <section className="rl-lease-bar">
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
+            <label htmlFor="lease-select" style={{ fontWeight: 800, fontSize: '0.84rem' }}>
+              Unit Lease:
+            </label>
+            <select
+              id="lease-select"
+              className="no-print"
+              value={selectedLeaseId}
+              onChange={(e) => setSelectedLeaseId(e.target.value)}
+              style={{ minHeight: '38px', padding: '0.35rem 0.65rem', borderRadius: '8px' }}
+            >
+              {leases.map((l) => (
+                <option key={l.leaseId} value={l.leaseId}>
+                  {l.propertyName} · {l.unitCode} ({l.tenantName})
+                </option>
+              ))}
+            </select>
+            {data && (
+              <span style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+                Landlord: <strong>{data.lease.landlordName}</strong> · Tenant:{' '}
+                <strong>{data.lease.tenantName}</strong> ({viewer})
+              </span>
+            )}
+          </div>
+
+          {data && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <span className="rl-digest-pill" title={data.statement.statementDigestHex}>
+                ✓ {t.digestVerified}: {data.statement.statementDigestHex.slice(0, 14)}…
+              </span>
+              <a
+                className="rl-btn-outline no-print"
+                href={`./api/leases/${data.lease.leaseId}/statement.pdf`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                ⬇ {t.pdfBtn}
+              </a>
+              <button
+                type="button"
+                className="rl-btn-outline no-print"
+                onClick={() => window.print()}
+              >
+                🖨 {t.printBtn}
+              </button>
+            </div>
+          )}
+        </section>
+
+        {data && (
