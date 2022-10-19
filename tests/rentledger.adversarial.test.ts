@@ -69,3 +69,39 @@ describe('RentLedger Lite — Java 11 FIFO Arrears, PL/pgSQL Immutability & Adve
       .send(payload);
     expect(first.status).toBe(201);
     expect(first.body.statement.totalArrearsRwf).toBe(100_000);
+
+    const replay = await request(app)
+      .post('/api/leases/lease-kicukiro-b204/receipts')
+      .set('Idempotency-Key', 'idem-oct-rent-001')
+      .send(payload);
+    expect(replay.status).toBe(200);
+    expect(replay.body.replayed).toBe(true);
+    expect(replay.body.receiptId).toBe(first.body.receiptId);
+
+    const tampered = await request(app)
+      .post('/api/leases/lease-kicukiro-b204/receipts')
+      .set('Idempotency-Key', 'idem-oct-rent-001')
+      .send({ ...payload, amountRwf: 99_000 });
+    expect(tampered.status).toBe(422);
+  });
+
+  it('blocks UPDATE/DELETE via PL/pgSQL trigger and reverses bounced receipts cleanly', async () => {
+    const db = await createRentDatabase();
+    const app = createRentLedgerApp(db);
+
+    await expect(
+      db.query(`UPDATE rent_receipts SET amount_rwf = 1 WHERE receipt_id = 'rcp-b204-3'`)
+    ).rejects.toThrow(/Append-only tenancy ledger violation/i);
+
+    await expect(
+      db.query(`DELETE FROM security_deposit_ledger WHERE deposit_event_id = 'dep-b204-1'`)
+    ).rejects.toThrow(/Append-only tenancy ledger violation/i);
+
+    const rev = await request(app)
+      .post('/api/leases/lease-kicukiro-b204/receipts/rcp-b204-3/reverse')
+      .set('Idempotency-Key', 'idem-rev-b204-3')
+      .send({ reason: 'Dishonored payment reversal' });
+    expect(rev.status).toBe(201);
+    // Reversing 150,000 restores arrears from 150,000 -> 300,000 (Sep 120k + Oct 180k)
+    expect(rev.body.statement.totalArrearsRwf).toBe(300_000);
+  });
