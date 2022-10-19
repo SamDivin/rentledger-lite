@@ -329,3 +329,114 @@ export function App(): React.ReactElement {
                     <input
                       id="rl-date"
                       type="date"
+                      value={paidAt}
+                      onChange={(e) => setPaidAt(e.target.value)}
+                    />
+                  </div>
+                  <div className="rl-field">
+                    <label htmlFor="rl-memo">Receipt Memo</label>
+                    <input
+                      id="rl-memo"
+                      type="text"
+                      value={memo}
+                      onChange={(e) => setMemo(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="rl-btn-primary" disabled={busy}>
+                    {t.postReceiptBtn}
+                  </button>
+                </form>
+
+                <h2 style={{ marginTop: '1.25rem' }}>{t.receiptLedgerTitle}</h2>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {[...data.receipts].reverse().map((r) => {
+                    const isRev = r.entryKind === 'REVERSAL';
+                    const alreadyRev = reversedIds.has(r.receiptId);
+                    return (
+                      <div
+                        key={r.receiptId}
+                        style={{
+                          padding: '0.6rem 0.75rem',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border)',
+                          background: isRev ? '#fff5f5' : 'var(--subtle)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          fontSize: '0.78rem',
+                        }}
+                      >
+                        <div>
+                          <strong className="mono">{r.receiptRef}</strong> · {r.paymentChannel}
+                          <div style={{ color: 'var(--muted)', fontSize: '0.72rem' }}>
+                            {r.paidAt} · {r.memo}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <strong className="mono">
+                            {isRev ? '-' : '+'}
+                            {formatRwf(r.amountRwf)}
+                          </strong>
+                          {!isRev && !alreadyRev && (
+                            <button
+                              type="button"
+                              className="rl-btn-outline"
+                              style={{ minHeight: '28px', padding: '0.15rem 0.45rem', fontSize: '0.7rem' }}
+                              disabled={busy}
+                              onClick={() => void handleReverse(r.receiptId)}
+                            >
+                              {t.reverseBtn}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </aside>
+            </div>
+
+            <section className="rl-card">
+              <h2>{t.chronologicalTitle}</h2>
+              <div className="rl-table-wrap">
+                <table className="rl-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Type</th>
+                      <th>Reference</th>
+                      <th>Description</th>
+                      <th>Billed (+)</th>
+                      <th>Paid (-)</th>
+                      <th>Running Arrears</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.statement.chronologicalLines.map((ln, idx) => (
+                      <tr key={`${ln.reference}-${idx}`}>
+                        <td className="mono">{ln.dateIso}</td>
+                        <td className="mono">{ln.lineType}</td>
+                        <td className="mono">{ln.reference}</td>
+                        <td>{ln.description}</td>
+                        <td className="mono">
+                          {ln.debitObligationRwf > 0 ? formatRwf(ln.debitObligationRwf) : '—'}
+                        </td>
+                        <td className="mono">
+                          {ln.creditPaymentRwf > 0 ? formatRwf(ln.creditPaymentRwf) : '—'}
+                        </td>
+                        <td className="mono" style={{ fontWeight: 800 }}>
+                          {formatRwf(ln.runningBalanceRwf)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
