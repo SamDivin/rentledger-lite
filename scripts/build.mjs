@@ -6,3 +6,6 @@ await esbuild.build({
   minify: true,
   target: ['es2020'],
   outfile: 'public/bundle.js',
+});
+
+console.log('[RentLedger Lite] Built public/bundle.js');
