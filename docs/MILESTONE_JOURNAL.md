@@ -15,3 +15,4 @@
 | 82 | 2022-10-19 21:43 | Merge feature branch: strip unknown payload fields and cap JSON body at 16KB |
 | 89 | 2022-10-24 10:40 | Merge feature branch: record architecture trade-offs and failure-mode mitigations |
 | 96 | 2022-10-24 15:47 | Merge feature branch: tighten integer overflow and edge-case guards |
+| 103 | 2022-10-24 21:22 | Merge feature branch: refine 360px mobile grid, focus rings, and contrast ratios |
