@@ -4,3 +4,6 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+RUN npm run build
+EXPOSE 4010
+CMD ["npm", "start"]
