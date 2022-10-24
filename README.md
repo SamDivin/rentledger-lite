@@ -10,3 +10,9 @@ Informal residential and commercial rent agreements rely on handwritten paper re
 | Invariant | Enforcement Layer |
 |---|---|
 | **Oldest-First FIFO Arrears Waterfall** | Compiled **Java 11 (`RentStatementEngine.java`)** `long` integer allocator applies partial payments against chronological oldest unpaid months first |
+| **Identical Tenant / Landlord Statements** | Canonical **SHA-256** digest computed over lease obligations, effective receipts, and deposit escrow |
+| **Append-Only Receipt & Deposit History** | PostgreSQL `BEFORE UPDATE OR DELETE` trigger `forbid_rent_ledger_mutation()` (`ERRCODE = '55000'`) |
+| **Zero-Dependency PDF-1.4 Export** | `RentStatementEngine --pdf` emits raw PDF-1.4 bytecode with exact `xref` offsets |
+| **Idempotent Writes** | `Idempotency-Key` SHA-256 request ledger (`200` replay, `422` payload mismatch) |
+
+## Commands
