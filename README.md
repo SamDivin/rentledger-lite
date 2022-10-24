@@ -16,3 +16,9 @@ Informal residential and commercial rent agreements rely on handwritten paper re
 | **Idempotent Writes** | `Idempotency-Key` SHA-256 request ledger (`200` replay, `422` payload mismatch) |
 
 ## Commands
+```bash
+npm run build      # Compiles Java 11 bytecode + bundles React client
+npm run typecheck  # Strict TypeScript verification
+npm test           # Runs Java 11 assertion suite + Vitest adversarial & trigger tests
+npm start          # Serves on 0.0.0.0:4010
+```
