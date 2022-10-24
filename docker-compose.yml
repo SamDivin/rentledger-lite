@@ -1,0 +1,7 @@
+services:
+  rentledger-lite:
+    build: .
+    ports:
+      - "4010:4010"
+    environment:
+      - PORT=4010
