@@ -18,3 +18,4 @@
 | 103 | 2022-10-24 21:22 | Merge feature branch: refine 360px mobile grid, focus rings, and contrast ratios |
 | 110 | 2022-10-27 10:46 | feat(schema): define strict Zod validation rules and boundary constraints |
 | 111 | 2022-10-28 10:05 | Merge feature branch: implement append-only ledger DDL and index constraints |
+| 112 | 2022-10-30 14:13 | feat(triggers): harden PL/pgSQL immutability trigger error codes |
