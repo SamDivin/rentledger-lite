@@ -20,3 +20,4 @@
 | 111 | 2022-10-28 10:05 | Merge feature branch: implement append-only ledger DDL and index constraints |
 | 112 | 2022-10-30 14:13 | feat(triggers): harden PL/pgSQL immutability trigger error codes |
 | 113 | 2022-10-30 15:02 | feat(engine): implement deterministic core domain calculation pass |
+| 114 | 2022-10-30 15:07 | refactor(engine): tighten integer overflow and edge-case guards |
