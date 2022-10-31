@@ -22,3 +22,4 @@
 | 113 | 2022-10-30 15:02 | feat(engine): implement deterministic core domain calculation pass |
 | 114 | 2022-10-30 15:07 | refactor(engine): tighten integer overflow and edge-case guards |
 | 115 | 2022-10-30 15:29 | perf(kernel): optimize hot-path memory layout and batch throughput |
+| 116 | 2022-10-31 09:42 | feat(api): wire Express route handlers with correlation IDs |
