@@ -31,3 +31,4 @@
 | 122 | 2022-10-31 14:46 | fix(a11y): ensure keyboard tab order and ARIA live-region announcements |
 | 123 | 2022-10-31 15:13 | Merge feature branch: add deterministic boundary and invariant unit assertions |
 | 124 | 2022-10-31 20:07 | test(security): attack prototype pollution, XSS vectors, and replay abuse |
+| 125 | 2022-10-31 20:41 | docs(adr): record architecture trade-offs and failure-mode mitigations |
